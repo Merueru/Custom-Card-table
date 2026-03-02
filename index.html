@@ -1,0 +1,1241 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Custom Card Table Ver.1.3.4.1 beta</title>
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🎴</text></svg>">
+    <script src="https://unpkg.com/peerjs@1.5.5/dist/peerjs.min.js"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/cropperjs/1.5.13/cropper.min.css">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/cropperjs/1.5.13/cropper.min.js"></script>
+    <style>
+        :root { --primary: #6c5ce7; --bg: #1e272e; --accent: #00d2d3; --danger: #ff7675; --owner-color: #f1c40f; --success: #2ecc71; --focus: #0984e3; }
+        body { font-family: 'Segoe UI', sans-serif; background-color: var(--bg); color: white; margin: 0; overflow: hidden; width: 100vw; height: 100vh; user-select: none; -webkit-user-select: none; background-size: cover; background-position: center; transition: background-color 0.5s; }
+        
+        /* UI Panel */
+        #ui { position: absolute; z-index: 2000; padding: 12px; background: rgba(0,0,0,0.95); border-radius: 0 0 15px 0; border: 1px solid var(--primary); box-shadow: 0 5px 15px rgba(0,0,0,0.5); display: flex; flex-direction: column; gap: 5px; }
+        .row { display: flex; align-items: center; gap: 5px; }
+        .status-dot { height: 10px; width: 10px; border-radius: 50%; display: inline-block; background: #ff7675; }
+        .status-online { background: #55efc4; }
+        button { cursor: pointer; background: var(--primary); color: white; border: none; padding: 6px 12px; border-radius: 5px; font-weight: bold; font-size: 12px; transition: 0.2s; white-space: nowrap; }
+        button:hover { opacity: 0.8; transform: translateY(-1px); }
+        button.icon-btn { padding: 4px 8px; background: #444; border: 1px solid #666; }
+        input, select { padding: 6px; border-radius: 4px; border: 1px solid #444; background: #2d3436; color: white; outline: none; font-size: 12px; }
+        .id-display { font-family: monospace; color: var(--accent); min-width: 60px; display: inline-block; text-align: center; }
+        #role-badge { font-size: 10px; padding: 2px 5px; border-radius: 3px; background: #555; }
+
+        /* Board Settings */
+        #board-settings { position: absolute; top: 10px; right: 10px; z-index: 2000; display: flex; flex-direction: column; gap: 5px; align-items: flex-end; }
+        .setting-row { display: flex; gap: 5px; background: rgba(0,0,0,0.6); padding: 5px; border-radius: 8px; backdrop-filter: blur(2px); }
+        .host-only-control { display: none; } 
+
+        /* --- Map Objects (Fixed) --- */
+        .board-object { position: absolute; cursor: grab; user-select: none; box-sizing: border-box; }
+        .board-object img {
+                width: 100%;
+                height: 100%;
+                object-fit: contain; /* เปลี่ยนจาก fill เป็น contain เพื่อไม่ให้รูปโดนบีบเวลาหมุน */
+                pointer-events: none;
+                display: block;
+                transition: transform 0.3s;
+            }
+                    
+        /* State Styles */
+        .board-object.selected { outline: 3px solid var(--focus); z-index: 1500 !important; } /* Blue Frame when Right-Clicked */
+        .board-object[data-locked="true"] { cursor: default; }
+        .board-object[data-locked="true"].selected { outline: 3px dashed var(--danger); } /* Red Frame when Locked & Selected */
+        
+        /* Resize UI (Only visible when active) */
+        .resize-handle {
+            width: 15px; height: 15px; background: var(--accent);
+            position: absolute; bottom: -6px; right: -6px;
+            cursor: nwse-resize; border-radius: 50%; border: 2px solid white;
+            z-index: 2000; display: none;
+        }
+        .board-object.is-resizing .resize-handle { display: block; }
+        .board-object.is-resizing { outline: 2px dashed var(--accent); }
+
+        /* กล่องคุมปุ่มใต้ภาพ */
+        .resize-bar {
+    position: absolute; bottom: -40px; left: 50%; transform: translateX(-50%);
+    display: none; gap: 5px; z-index: 2001; background: rgba(0,0,0,0.85);
+    padding: 5px; border-radius: 8px; border: 1px solid var(--focus);
+    }
+    .board-object.is-resizing .resize-bar { display: flex; }
+    .btn-mini { padding: 3px 10px; font-size: 11px; cursor: pointer; border: none; border-radius: 4px; color: white; font-weight: bold; }
+        
+
+        /* Context Menu */
+        #context-menu { position: fixed; background: #2d3436; border: 1px solid var(--accent); border-radius: 5px; display: none; z-index: 5000; padding: 5px; box-shadow: 0 5px 15px rgba(0,0,0,0.5); min-width: 160px; }
+        #context-menu button { display: block; width: 100%; text-align: left; background: none; border-radius: 3px; padding: 6px 8px; font-size: 12px; color: white; margin-bottom: 2px; }
+        #context-menu button:hover { background: var(--primary); }
+        #context-menu hr { border: 0; border-top: 1px solid #555; margin: 4px 0; }
+        .ctx-header { font-size: 10px; color: #aaa; text-align: center; padding: 2px; background: #222; margin-bottom: 4px; border-radius: 3px; }
+        .preset-row { display: flex; gap: 2px; justify-content: space-between; }
+        .preset-row button { text-align: center; padding: 4px 0; background: #444; }
+
+        /* Existing Game Elements (Unchanged) */
+        #deck { position: absolute; top: 50%; left: 40px; transform: translateY(-50%); width: 100px; height: 140px; background: #4834d4; border: 3px solid white; border-radius: 10px; cursor: pointer; display: flex; flex-direction: column; align-items: center; justify-content: center; font-weight: bold; box-shadow: 5px 5px 0px var(--primary); z-index: 5; }
+        #deck-count { font-size: 11px; margin-top: 5px; opacity: 0.8; }
+        #deck-label { font-size: 9px; opacity: 0.6; position: absolute; top: 5px; width: 90%; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        #graveyard { position: absolute; top: 50%; right: 40px; transform: translateY(-50%); width: 120px; height: 160px; border: 3px dashed var(--danger); border-radius: 15px; display: flex; flex-direction: column; align-items: center; justify-content: center; color: var(--danger); font-weight: bold; background: rgba(255,118,117,0.05); z-index: 2; }
+        #flush-btn { position: absolute; top: calc(50% + 95px); right: 40px; width: 120px; z-index: 2001; background: var(--danger); color: black; font-size: 12px; padding: 6px 0; border-radius: 5px; font-weight: bold; display: none; }
+        #my-hidden-zone { position: absolute; bottom: 20px; left: 50%; transform: translateX(-50%); width: 70vw; height: 220px; border: 2px solid var(--primary); border-radius: 20px; background: rgba(108, 92, 231, 0.1); display: flex; align-items: center; justify-content: center; color: rgba(255,255,255,0.1); pointer-events: none; z-index: 1; font-weight: bold; font-size: 20px; }
+
+        .card { width: 100px; height: 140px; position: absolute; cursor: grab; transform-style: preserve-3d; z-index: 100; border-radius: 12px; transition: opacity 0.05s, transform 0.2s; user-select: none; }
+        .card-inner { position: relative; width: 100%; height: 100%; border-radius: 10px; transition: transform 0.4s; transform-style: preserve-3d; pointer-events: none; }
+        .card.is-flipped .card-inner { transform: rotateY(180deg); }
+        .card-front, .card-back { position: absolute; width: 100%; height: 100%; border-radius: 10px; backface-visibility: hidden; display: flex; align-items: center; justify-content: center; box-shadow: 0 4px 10px rgba(0,0,0,0.3); font-weight: bold; overflow: hidden; background: white; color: black; }
+        .card-back { background: #2d3436; color: #636e72; border: 2px solid #636e72; font-size: 30px; transform: rotateY(0deg); }
+        .card-front { transform: rotateY(180deg); font-size: 20px; text-align: center; } /* รูปในการ์ดด้านหน้า */
+        .card img { width: 100%; height: 100%; object-fit: cover; border-radius: 5px; pointer-events: none; } /*กรอบรูปไม่ให้ล้นมุมมน*/
+        .owner-label { position: absolute; top: -28px; left: 50%; transform: translateX(-50%); background: var(--owner-color); color: black; font-size: 11px; padding: 2px 8px; border-radius: 10px; white-space: nowrap; font-weight: bold; pointer-events: none; }
+
+        #deck-editor { position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); width: 80%; height: 80%; background: #2d3436; border: 2px solid var(--accent); border-radius: 15px; z-index: 3000; display: none; padding: 20px; box-shadow: 0 0 50px rgba(0,0,0,0.9); flex-direction: column; }
+        #editor-top-bar { display: flex; gap: 10px; align-items: center; background: rgba(0,0,0,0.3); padding: 10px; border-radius: 8px; margin-bottom: 10px; flex-wrap: wrap; }
+        #editor-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(90px, 1fr)); gap: 8px; overflow-y: auto; flex: 1; background: #111; padding: 15px; border-radius: 10px; }
+        .card-item { background: white; color: black; aspect-ratio: 2/3; border-radius: 6px; display: flex; align-items: center; justify-content: center; position: relative; overflow: visible; font-size: 14px; font-weight: bold; border: 1px solid #555; }
+        .card-item img { width: 100%; height: 100%; object-fit: cover; border-radius: 5px; /* เพิ่มเพื่อให้รูปไม่ล้นมุมมนของการ์ด */ }
+
+        /* ปุ่มแก้ไขและรายละเอียดในการ์ด */
+        .edit-btn { position: absolute; top: 0; left: 0; background: rgba(241, 196, 15, 0.9); color: black; padding: 2px 5px; cursor: pointer; font-size: 10px; border-radius: 0 0 5px 0; z-index: 10; }
+        .details-btn { position: absolute; bottom: 0; right: 0; background: rgba(52, 152, 219, 0.9); color: white; padding: 2px 5px; cursor: pointer; font-size: 10px; border-radius: 5px 0 0 0; z-index: 10; }
+        /* แก้ไข Tooltip ไม่ให้โดนตัดขอบ */
+        .details-btn:hover::before {
+            content: "เพิ่มรายละเอียดการ์ด";
+            position: absolute;
+            /* เปลี่ยนจาก bottom: 25px เป็นการใช้ค่าลบเพื่อดันขึ้นไปข้างบน */
+            top: -30px; 
+            right: 0;
+            background: rgba(0,0,0,0.9);
+            color: white;
+            padding: 4px 8px;
+            border-radius: 4px;
+            font-size: 11px;
+            white-space: nowrap;
+            pointer-events: none;
+            z-index: 9999; /* ดันให้สูงที่สุด */
+            border: 1px solid var(--accent);
+            box-shadow: 0 2px 5px rgba(0,0,0,0.5);
+        }
+
+        /* หน้าต่าง Modal สำหรับกรอกรายละเอียด */
+        #details-modal { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.8); z-index: 6000; display: none; align-items: center; justify-content: center; }
+        .details-box { background: #2d3436; padding: 20px; border-radius: 15px; border: 2px solid var(--accent); width: 350px; text-align: center; }
+        .details-box textarea { width: 100%; height: 120px; background: #111; color: white; border: 1px solid #555; border-radius: 8px; padding: 10px; box-sizing: border-box; resize: none; margin: 10px 0; }
+        
+        #chat-window { position: fixed; bottom: 20px; right: 20px; width: 260px; background: rgba(0,0,0,0.9); border-radius: 12px; border: 1px solid var(--primary); z-index: 2000; }
+        #messages { height: 160px; overflow-y: auto; padding: 10px; font-size: 13px; }
+        #player-overlay { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.7); z-index: 4000; display: none; align-items: center; justify-content: center; }
+        #player-list-box { background: #2d3436; width: 300px; border-radius: 10px; border: 2px solid var(--primary); padding: 20px; }
+        .player-row { display: flex; justify-content: space-between; align-items: center; padding: 8px; border-bottom: 1px solid #444; }
+        #import-modal { position: fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.8); z-index:5000; display:none; align-items:center; justify-content:center; }
+        .modal-box { background: #2d3436; padding: 20px; border-radius: 10px; border: 1px solid var(--accent); text-align: center; }
+
+        .card-view-surface {
+        width: 100%;
+        height: 100%;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        pointer-events: none; /* เพื่อให้คลิกทะลุไปโดนตัว d.onclick */
+        }
+        .card-view-surface img {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            border-radius: 5px;
+        }
+
+        /* Modal อ่านรายละเอียดแบบสวยๆ */
+        #read-details-modal { 
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%; 
+            background: rgba(0,0,0,0.85); backdrop-filter: blur(5px); 
+            z-index: 7000; display: none; align-items: center; justify-content: center; 
+        }
+        .read-box { 
+            background: linear-gradient(145deg, #2d3436, #1e272e); 
+            padding: 30px; border-radius: 20px; border: 1px solid rgba(255,255,255,0.1); 
+            width: 400px; max-width: 90%; position: relative; 
+            box-shadow: 0 20px 50px rgba(0,0,0,0.5); text-align: center;
+        }
+        .read-box h3 { color: var(--accent); margin-top: 0; font-size: 1.5rem; border-bottom: 1px solid #444; padding-bottom: 10px; }
+        #read-detail-text { color: #eee; line-height: 1.6; font-size: 1.1rem; white-space: pre-wrap; margin: 20px 0; max-height: 300px; overflow-y: auto; text-align: left; }
+        .close-x { 
+            position: absolute; top: 15px; right: 20px; font-size: 24px; 
+            color: #999; cursor: pointer; transition: 0.3s; 
+        }
+        .close-x:hover { color: var(--danger); transform: scale(1.1); }
+
+        /* --- Card Detail Modal (Minimal) --- */
+        #card-detail-modal {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0, 0, 0, 0.8); backdrop-filter: blur(8px);
+            display: none; justify-content: center; align-items: center; z-index: 10000;
+        }
+        .modal-content {
+            background: #2d3436; border-radius: 15px; padding: 20px;
+            width: 320px; max-width: 90%; text-align: center;
+            position: relative; border: 1px solid rgba(255,255,255,0.1);
+            box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+            animation: modalPop 0.2s ease-out;
+        }
+        @keyframes modalPop { from { transform: scale(0.9); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+        .modal-content img { width: 100%; border-radius: 10px; margin-bottom: 15px; box-shadow: 0 5px 15px rgba(0,0,0,0.3); }
+        .modal-content p { color: #fff; line-height: 1.6; font-size: 0.95rem; margin: 0; white-space: pre-line; }
+        .close-modal-btn {
+            position: absolute; top: 8px; right: 12px; font-size: 24px;
+            color: #999; cursor: pointer; transition: 0.2s;
+        }
+        .close-modal-btn:hover { color: #ff7675; }
+
+    </style>
+</head>
+<body onclick="closeOverlay(event); deselectAll();">
+
+<div id="ui">
+    <div class="row">
+        <span id="dot" class="status-dot"></span>
+        <input type="text" id="user-name" placeholder="ชื่อเล่น" style="width: 70px;" onchange="updateName()">
+        ID: <span id="my-id-text" class="id-display">••••</span>
+        <button class="icon-btn" onclick="toggleMyId()">👁️</button>
+        <button onclick="copyId()">คัดลอก</button>
+        <span id="role-badge">Standalone</span>
+        <button id="player-trigger" onclick="openPlayerList()">👥 <span id="p-count">1</span></button>
+    </div>
+    <div class="row">
+        <button onclick="openDeckEditor()">⚙️ Deck</button>
+        <button id="host-reset-btn" onclick="hostShuffle()" style="background:#f1c40f; color:black">🎲 รีเซ็ตบอร์ด</button>
+        <select id="game-mode" onchange="hostChangeMode(this.value)">
+            <option value="infinite">การ์ดไม่จำกัด</option>
+            <option value="finite">จำกัด (กองกลาง)</option>
+        </select>
+    </div>
+    <div class="row">
+        <input type="password" id="join-id" placeholder="ID เจ้าบ้าน" style="width: 120px;">
+        <button class="icon-btn" onclick="toggleJoinInput()">👁️</button>
+        <button onclick="joinGame()" style="background:var(--accent); color:black">Join</button>
+        <button onclick="safeRefresh()" style="background:#e67e22;">รีเฟรช ID</button>
+    </div>
+</div>
+
+<div id="board-settings">
+    <div class="setting-row host-only-control">
+        <input type="color" id="bg-color-picker" value="#1e272e" onchange="changeBackgroundColor(this.value)" title="เปลี่ยนสีพื้น">
+        <button class="icon-btn" onclick="resetBackground()" title="รีเซ็ตพื้นหลัง/สี">❌BG</button>
+        <button class="icon-btn" onclick="document.getElementById('bg-upload').click()" title="อัปรูปพื้นหลัง">🖼️BG</button>
+    </div>
+    <div class="setting-row">
+        <div class="host-only-control" style="margin-right:5px; border-right:1px solid #555; padding-right:5px; display:flex; align-items:center;">
+            <input type="checkbox" id="client-perm-chk" onchange="toggleClientObjPerm(this.checked)">
+            <label for="client-perm-chk" style="font-size:10px; cursor:pointer;">ให้ Client อัปรูป</label>
+        </div>
+        <button class="icon-btn" onclick="checkAndUploadObj()" title="เพิ่มวัตถุสนาม (ต้นไม้/โต๊ะ)">➕🖼️ วัตถุ</button>
+    </div>
+    <input type="file" id="bg-upload" hidden onchange="changeBackgroundImage(this)">
+    <input type="file" id="obj-upload" hidden onchange="processMapObject(this)">
+</div>
+
+<div id="context-menu">
+    <hr>
+    <div id="cm-card-opts" style="display:none;">
+        <div class="ctx-header">การ์ด</div>
+        <button onclick="contextAction('rotate-card')">🔄 หมุนการ์ด 90°</button>
+        <button onclick="contextAction('view-details')">📖 ดูรายละเอียดการ์ด</button>
+    </div>
+    <div id="cm-obj-opts" style="display:none;">
+        <div class="ctx-header">วัตถุสนาม</div> 
+        <button onclick="contextAction('manual-resize')">📏 ปรับขนาด (Manual)</button>
+        <div class="preset-row">
+            <button onclick="contextAction('resize-10')">10%</button>
+            <button onclick="contextAction('resize-50')">50%</button>
+            <button onclick="contextAction('resize-100')">100%</button>
+            <button onclick="contextAction('resize-200')">200%</button>
+        </div>
+        <hr>
+        <button onclick="contextAction('rotate-obj')">🔄 หมุน 90°</button>
+        <button onclick="contextAction('layer-up')">🔼 เลเยอร์ขึ้น</button>
+        <button onclick="contextAction('layer-down')">🔽 เลเยอร์ลง</button>
+        <hr>
+        <button onclick="contextAction('copy-obj')">📄 คัดลอก (Duplicate)</button>
+        <button onclick="contextAction('lock-obj')" id="ctx-lock-btn">🔒 ล็อค/ปลดล็อค</button>
+        <button onclick="contextAction('delete-obj')" style="color:var(--danger)">🗑️ ลบวัตถุ</button>
+    </div>
+</div>
+
+<div id="player-overlay">
+    <div id="player-list-box" onclick="event.stopPropagation()">
+        <h3 style="margin-top:0; border-bottom:1px solid #555; padding-bottom:10px;">รายชื่อผู้เล่น</h3>
+        <div id="player-list-content"></div>
+        <button onclick="document.getElementById('player-overlay').style.display='none'" style="width:100%; margin-top:15px; background:#636e72;">ปิด</button>
+    </div>
+</div>
+
+<div id="deck" onclick="drawCard()">
+    <div id="deck-label">DECK</div>
+    DECK
+    <div id="deck-count">0 ใบ</div>
+</div>
+
+<div id="graveyard"><span>สุสาน</span></div>
+<button id="flush-btn" onclick="hostFlushGraveyard(event)">🧹 เก็บกวาด</button>
+<div id="my-hidden-zone">MY PRIVATE ZONE</div>
+<div id="board"></div>
+
+<div id="deck-editor">
+    <div style="display:flex; justify-content:space-between; align-items:center;">
+        <h2 style="margin:0;">Deck Editor</h2>
+        <span style="font-size:12px; color:#aaa;">(Source of Truth)</span>
+    </div>
+    <div id="editor-top-bar">
+        <select id="deck-select" style="min-width:150px;" onchange="changeActiveDeck(this.value)"></select>
+        <input type="text" id="deck-name-edit" placeholder="ชื่อ Deck" onchange="renameActiveDeck(this.value)">
+        <button onclick="createNewDeck()" style="background:var(--success)">+ ใหม่</button>
+        <button onclick="deleteActiveDeck()" style="background:var(--danger)">ลบ</button>
+        <div style="flex:1;"></div>
+        <button onclick="exportDecks()" style="background:#0984e3;">💾 Export</button>
+        <button onclick="document.getElementById('import-file').click()" style="background:#0984e3;">📂 Import</button>
+        <input type="file" id="import-file" hidden accept=".json" onchange="handleImportFile(this)">
+    </div>
+    <div style="background:rgba(0,0,0,0.3); padding:10px; border-radius:8px; margin-bottom:10px;">
+        <input type="text" id="new-card-text" placeholder="ข้อความ..." style="width:150px;" onkeypress="if(event.key==='Enter') addTextCard()">
+        <button onclick="addTextCard()">+ ข้อความ</button>
+        <button onclick="addBlankCard()" style="background:#555;">+ การ์ดเปล่า</button>
+        <button onclick="document.getElementById('img-up').click()" style="background:#00b894;">+ รูปภาพ</button>
+        <button onclick="document.getElementById('back-up').click()" style="background:#e67e22;">🖼️ เปลี่ยนหลังการ์ด</button>
+        <button onclick="resetDeckBack()" style="background:#636e72;">🔄 รีเซ็ตหลังการ์ด</button>
+        <input type="file" id="img-up" hidden onchange="addImageToDeck(this)">
+        <input type="file" id="back-up" hidden onchange="changeDeckBack(this)">
+    </div>
+    <div id="editor-grid"></div>
+    <div style="text-align:right; margin-top:15px; display:flex; justify-content:flex-end; gap:10px;">
+        <button onclick="hostSwitchDeck()" style="background:#a55eea; color:white; padding:8px 20px;">🔀 เปลี่ยน Deck (ไม่ล้างบอร์ด)</button>
+        <button onclick="hostShuffle(); document.getElementById('deck-editor').style.display='none'" style="background:var(--accent); color:black; padding:8px 20px;">🎲 บันทึก & รีเซ็ตบอร์ด</button>
+        <button onclick="document.getElementById('deck-editor').style.display='none'" style="background:#636e72;">ปิด</button>
+    </div>
+</div>
+
+<div id="import-modal">
+    <div class="modal-box">
+        <h3>Import Decks</h3>
+        <p>พบข้อมูลการ์ดในไฟล์ เลือกวิธีการนำเข้า:</p>
+        <button onclick="confirmImport('append')" style="background:var(--success); margin:5px;">เพิ่มต่อ (Append)</button>
+        <button onclick="confirmImport('overwrite')" style="background:var(--danger); margin:5px;">ลบของเก่าแล้วทับ (Overwrite)</button>
+        <br><br>
+        <button onclick="document.getElementById('import-modal').style.display='none'" style="background:#636e72;">ยกเลิก</button>
+    </div>
+</div>
+
+<div id="details-modal">
+    <div class="details-box">
+        <h3 style="margin:0;">รายละเอียดการ์ด</h3>
+        <textarea id="detail-input" placeholder="พิมพ์ความสามารถการ์ด หรือรายละเอียดที่นี่..."></textarea>
+        <div style="display:flex; gap:10px;">
+            <button onclick="saveCardDetails()" style="flex:1; background:var(--success);">ตกลง</button>
+            <button onclick="document.getElementById('details-modal').style.display='none'" style="flex:1; background:var(--danger);">ยกเลิก</button>
+        </div>
+    </div>
+</div>
+
+<div id="chat-window">
+    <div id="messages"></div>
+    <div style="display:flex; padding:5px; border-top:1px solid #333;"><input type="text" id="chat-input" placeholder="แชท..." style="flex:1; background:none; border:none; color:white;" onkeypress="if(event.key==='Enter') sendChat()"></div>
+</div>
+
+<script>
+    // --- DB & Deck Manager (Untouched) ---
+    let originalWidth = 0; // เก็บขนาดก่อนปรับ เพื่อกดยกเลิก
+    let isDraggingHandle = false; // เช็กว่ากำลังลากจุดดึงอยู่หรือไม่
+    let db; let myDecks = []; let activeDeckId = null; let importedDataTemp = null; let gameCurrentDeckId = null; let deckStates = {}; 
+    const dbReq = indexedDB.open("CardTableDB", 1);
+    dbReq.onupgradeneeded = (e) => { const db = e.target.result; if (!db.objectStoreNames.contains("decks")) { db.createObjectStore("decks", { keyPath: "id" }); } };
+    dbReq.onsuccess = (e) => { db = e.target.result; loadDecksFromDB(); };
+    function loadDecksFromDB() { const tx = db.transaction("decks", "readonly"); const req = tx.objectStore("decks").getAll(); req.onsuccess = () => { myDecks = req.result; if (myDecks.length === 0) { createDefaultDeck(); } else { if (!activeDeckId || !myDecks.find(d => d.id === activeDeckId)) { activeDeckId = myDecks[0].id; } renderDeckSelect(); if (isHost && !gameCurrentDeckId) { gameCurrentDeckId = activeDeckId; loadActiveDeckToGame(true); } } }; }
+    function createDefaultDeck() { const defaultCards = "ABCDEFGHIJKLMNOPQRSTUVWXYZ".split("").map(c => ({type:'text', content:c})); const newDeck = { id: crypto.randomUUID(), name: "Example", cards: defaultCards }; saveDeckToDB(newDeck, () => { myDecks = [newDeck]; activeDeckId = newDeck.id; renderDeckSelect(); if (isHost) { gameCurrentDeckId = newDeck.id; loadActiveDeckToGame(true); } }); }
+    function saveDeckToDB(deck, callback) { const tx = db.transaction("decks", "readwrite"); tx.objectStore("decks").put(deck); tx.oncomplete = () => { if(callback) callback(); }; }
+    function deleteDeckFromDB(id, callback) { const tx = db.transaction("decks", "readwrite"); tx.objectStore("decks").delete(id); tx.oncomplete = () => { if(callback) callback(); }; }
+    function renderDeckSelect() { const sel = document.getElementById('deck-select'); sel.innerHTML = ''; myDecks.forEach(d => { const opt = document.createElement('option'); opt.value = d.id; opt.text = d.name; opt.selected = (d.id === activeDeckId); sel.appendChild(opt); }); const active = myDecks.find(d => d.id === activeDeckId); if (active) { document.getElementById('deck-name-edit').value = active.name; renderEditorGrid(active.cards); } }
+    function changeActiveDeck(id) { activeDeckId = id; renderDeckSelect(); }
+    function renameActiveDeck(newName) { const d = myDecks.find(d => d.id === activeDeckId); if (d) { d.name = newName || "Untitled"; saveDeckToDB(d); renderDeckSelect(); } }
+    function createNewDeck() { const newDeck = { id: crypto.randomUUID(), name: "New Deck", cards: [] }; saveDeckToDB(newDeck, () => { myDecks.push(newDeck); activeDeckId = newDeck.id; renderDeckSelect(); }); }
+    function deleteActiveDeck() { if (myDecks.length <= 1) return alert("ต้องเหลือไว้อย่างน้อย 1 Deck"); if (!confirm("ยืนยันลบ Deck นี้?")) return; const idx = myDecks.findIndex(d => d.id === activeDeckId); deleteDeckFromDB(activeDeckId, () => { myDecks.splice(idx, 1); activeDeckId = myDecks[0].id; renderDeckSelect(); }); }
+    function renderEditorGrid(cards) { 
+    const g = document.getElementById('editor-grid'); 
+    g.innerHTML=''; 
+    const deck = myDecks.find(d => d.id === activeDeckId);
+    const currentBack = deck?.cardBack || null;
+
+    cards.forEach((c,i)=>{ 
+        const d=document.createElement('div'); 
+        d.className='card-item';
+        
+        let frontContent = c.type === 'text' ? (c.content || '<span style="color:#ccc; font-size:10px;">(Blank)</span>') : `<img src="${c.content}">`;
+        let backContent = currentBack ? `<img src="${currentBack}">` : `<div style="font-size:30px;color:#ccc;">?</div>`;
+
+        // สร้างสถานะเริ่มต้นเป็นหน้าการ์ด
+        d.innerHTML = `
+            <div class="card-view-surface">${frontContent}</div>
+            <div class="edit-btn" onclick="event.stopPropagation(); editCardContent(${i})">✎</div>
+            <div style="position:absolute;top:0;right:0;background:red;color:white;padding:2px 6px;cursor:pointer;z-index:11;" onclick="event.stopPropagation(); removeCardFromActive(${i})">×</div>
+            <div class="details-btn" onclick="event.stopPropagation(); openCardDetails(${i})">+</div>
+        `; 
+
+        // เพิ่ม Event คลิกที่ตัวการ์ดเพื่อสลับหน้า-หลัง (แบบ No Animation)
+        let isShowingBack = false;
+        d.onclick = () => {
+            isShowingBack = !isShowingBack;
+            const surface = d.querySelector('.card-view-surface');
+            surface.innerHTML = isShowingBack ? backContent : frontContent;
+            d.style.background = isShowingBack ? "#f0f0f0" : "#fff"; // เปลี่ยนสีพื้นหลังนิดหน่อยให้รู้ว่าพลิกอยู่
+        };
+
+        g.appendChild(d); 
+    }); 
+}
+    function addCardToActive(cardObj) { const d = myDecks.find(d => d.id === activeDeckId); if (d) { d.cards.push(cardObj); saveDeckToDB(d); renderEditorGrid(d.cards); } }
+    function removeCardFromActive(index) { const d = myDecks.find(d => d.id === activeDeckId); if (d) { d.cards.splice(index, 1); saveDeckToDB(d); renderEditorGrid(d.cards); } }
+    function addTextCard() { const t=document.getElementById('new-card-text'); if(t.value){ addCardToActive({type:'text',content:t.value}); t.value=''; t.focus(); } }
+    
+        let cropper;
+    function closeCropModal() {
+        document.getElementById('crop-modal').style.display = 'none';
+        if(cropper) cropper.destroy();
+    }
+
+    function executeCrop() {
+        // กำหนดขนาดผลลัพธ์ (สัดส่วน 2:3 ตามขนาดการ์ด)
+        const canvas = cropper.getCroppedCanvas({ width: 400, height: 600 });
+        const croppedImageData = canvas.toDataURL('image/jpeg');
+        
+        // *** แก้บรรทัดนี้: ต้องส่งเป็น Object ให้ตรงกับความต้องการของโค้ดคุณ ***
+        addCardToActive({ type: 'image', content: croppedImageData });
+        
+        closeCropModal();
+    }
+    
+    function addImageToDeck(e){
+        if(e.files[0]){
+            const reader = new FileReader();
+            reader.onload = function(ev){
+                const modal = document.getElementById('crop-modal');
+                const image = document.getElementById('image-to-crop');
+                
+                // แสดง Modal
+                modal.style.display = 'flex';
+                image.src = ev.target.result;
+                
+                // เคลียร์ตัวเก่าก่อนสร้างใหม่
+                if(cropper) cropper.destroy();
+                
+                // สร้างตัว Crop ใหม่
+                cropper = new Cropper(image, {
+                    aspectRatio: 100/140, // สัดส่วนการ์ดตาม CSS ของคุณ (100x140)
+                    viewMode: 1,
+                    autoCropArea: 1,
+                    dragMode: 'move',
+                    responsive: true,
+                    restore: false,
+                });
+            }
+            reader.readAsDataURL(e.files[0]);
+            // เคลียร์ค่า input เพื่อให้เลือกรูปเดิมซ้ำได้
+            e.value = '';
+        }
+    }
+    function addBlankCard() {
+    addCardToActive({type:'text', content:''});
+    }
+
+    let currentEditingIndex = null;
+
+    function editCardContent(index) {
+        const d = myDecks.find(d => d.id === activeDeckId);
+        if (!d) return;
+        const card = d.cards[index];
+        if (card.type === 'text') {
+            const newVal = prompt("แก้ไขข้อความการ์ด:", card.content);
+            if (newVal !== null) {
+                card.content = newVal;
+                saveDeckToDB(d);
+                renderEditorGrid(d.cards);
+            }
+        } else {
+            // ถ้าเป็นรูป ให้เปิดตัวเลือกไฟล์ใหม่
+            const input = document.createElement('input');
+            input.type = 'file';
+            input.onchange = e => {
+                const file = e.target.files[0];
+                if (file) {
+                    const reader = new FileReader();
+                    reader.onload = x => {
+                        card.content = x.target.result;
+                        saveDeckToDB(d);
+                        renderEditorGrid(d.cards);
+                    };
+                    reader.readAsDataURL(file);
+                }
+            };
+            input.click();
+        }
+    }
+
+function openCardDetails(index) {
+    currentEditingIndex = index;
+    const d = myDecks.find(d => d.id === activeDeckId);
+    if (!d) return;
+    document.getElementById('detail-input').value = d.cards[index].details || "";
+    document.getElementById('details-modal').style.display = 'flex';
+}
+
+function saveCardDetails() {
+    const d = myDecks.find(d => d.id === activeDeckId);
+    if (d && currentEditingIndex !== null) {
+        d.cards[currentEditingIndex].details = document.getElementById('detail-input').value;
+        saveDeckToDB(d);
+        document.getElementById('details-modal').style.display = 'none';
+        currentEditingIndex = null;
+    }
+}
+
+    function changeDeckBack(e) {
+        if(e.files[0]){
+            const r = new FileReader();
+            r.onload = x => {
+                const d = myDecks.find(d => d.id === activeDeckId);
+                if (d) {
+                    d.cardBack = x.target.result;
+                    saveDeckToDB(d);
+                    alert("เปลี่ยนหลังการ์ดของ Deck นี้เรียบร้อย");
+                }
+            };
+            r.readAsDataURL(e.files[0]);
+        }
+    }
+    function resetDeckBack() {
+    const d = myDecks.find(d => d.id === activeDeckId);
+    if (d) {
+        if(confirm("ต้องการรีเซ็ตหลังการ์ดกลับเป็นค่าเริ่มต้นหรือไม่?")) {
+            d.cardBack = ""; // ล้างค่ารูป
+            saveDeckToDB(d);
+            renderEditorGrid(d.cards); // อัปเดตหน้าจอทันที
+            alert("รีเซ็ตเรียบร้อย");
+         }
+        }
+    }
+    function loadActiveDeckToGame(forceReset = false) { const deckData = myDecks.find(d => d.id === activeDeckId); if (!deckData) return; if (forceReset) { masterDeck = [...deckData.cards]; gameCurrentDeckId = deckData.id; deckStates[deckData.id] = [...masterDeck].sort(() => Math.random() - 0.5); currentDeck = deckStates[deckData.id]; } else { if (gameCurrentDeckId && currentDeck) deckStates[gameCurrentDeckId] = currentDeck; gameCurrentDeckId = deckData.id; masterDeck = [...deckData.cards]; if (deckStates[gameCurrentDeckId]) { currentDeck = deckStates[gameCurrentDeckId]; } else { deckStates[gameCurrentDeckId] = [...masterDeck].sort(() => Math.random() - 0.5); currentDeck = deckStates[gameCurrentDeckId]; } } updateDeckLabel(); }
+    function openDeckEditor() { loadDecksFromDB(); document.getElementById('deck-editor').style.display = 'flex'; }
+    function exportDecks() { const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(myDecks)); const anchor = document.createElement('a'); anchor.setAttribute("href", dataStr); anchor.setAttribute("download", "my_decks.json"); document.body.appendChild(anchor); anchor.click(); anchor.remove(); }
+    function handleImportFile(input) { const file = input.files[0]; if (!file) return; const reader = new FileReader(); reader.onload = (e) => { try { importedDataTemp = JSON.parse(e.target.result); if (!Array.isArray(importedDataTemp)) throw new Error("Format error"); document.getElementById('import-modal').style.display = 'flex'; } catch (err) { alert("ไฟล์ไม่ถูกต้อง"); } input.value = ''; }; reader.readAsText(file); }
+    function confirmImport(mode) { document.getElementById('import-modal').style.display = 'none'; if (!importedDataTemp) return; const tx = db.transaction("decks", "readwrite"); const store = tx.objectStore("decks"); if (mode === 'overwrite') { store.clear().onsuccess = () => { importedDataTemp.forEach(d => { d.id = crypto.randomUUID(); store.put(d); }); }; } else { importedDataTemp.forEach(d => { d.id = crypto.randomUUID(); d.name = d.name + " (Imported)"; store.put(d); }); } tx.oncomplete = () => { loadDecksFromDB(); alert("Import เรียบร้อย"); importedDataTemp = null; }; }
+
+    // --- Global State ---
+    let peer = null, myRealId = "", connections = []; 
+    let isHost = true; 
+    // ดึงชื่อจาก localStorage ถ้าไม่มีค่อยสุ่มใหม่
+    let myName = localStorage.getItem("savedUserName") || ("Player-" + Math.floor(Math.random()*1000));
+    let players = [];
+    let masterDeck = []; let currentDeck = [];
+    let gameMode = 'infinite';
+    let allowClientObjects = false;
+    const ding = new Audio('https://assets.mixkit.co/active_storage/sfx/2354/2354-preview.mp3');
+    const drawSfx = new Audio('https://assets.mixkit.co/active_storage/sfx/2571/2571-preview.mp3');
+
+    // --- Map Objects Logic (REBUILT) ---
+    function toggleClientObjPerm(checked) {
+        if (!isHost) return;
+        allowClientObjects = checked;
+        broadcast({ type: 'sync-perm', allowClientObjects });
+        sendSystemMessage(`Host ${checked ? 'อนุญาต' : 'ไม่อนุญาต'} ให้ Client เพิ่มวัตถุ`);
+    }
+
+    function checkAndUploadObj() {
+        if (isHost || allowClientObjects) document.getElementById('obj-upload').click();
+        else alert("Host ไม่อนุญาตให้เพิ่มวัตถุ");
+    }
+
+    function changeBackgroundColor(color) {
+        document.body.style.backgroundImage = '';
+        document.body.style.backgroundColor = color;
+        broadcast({ type: 'sync-bg-color', color: color });
+    }
+
+    function changeBackgroundImage(input) {
+        if (input.files[0]) {
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                document.body.style.backgroundColor = 'transparent';
+                document.body.style.backgroundImage = `url(${e.target.result})`;
+                broadcast({ type: 'sync-bg-img', img: e.target.result });
+            };
+            reader.readAsDataURL(input.files[0]);
+        }
+    }
+
+    function resetBackground() {
+        document.body.style.backgroundImage = '';
+        document.body.style.backgroundColor = '#1e272e';
+        document.getElementById('bg-color-picker').value = '#1e272e';
+        broadcast({ type: 'sync-bg-reset' });
+    }
+
+    function processMapObject(input) {
+        if (input.files[0]) {
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                const img = new Image();
+                img.onload = () => {
+                    const id = 'obj-' + Date.now() + '-' + Math.floor(Math.random()*1000);
+                    const startW = img.naturalWidth > 200 ? 200 : img.naturalWidth;
+                    const objData = { 
+                        id: id, content: e.target.result, 
+                        x: 200, y: 200, zIndex: 1, 
+                        rotation: 0, locked: false, width: startW,
+                        naturalWidth: img.naturalWidth 
+                    };
+                    createMapObject(objData);
+                    broadcast({ type: 'create-obj', data: objData });
+                }
+                img.src = e.target.result;
+            };
+            reader.readAsDataURL(input.files[0]);
+            input.value = ''; // <--- เพิ่มบรรทัดนี้ เพื่อล้างค่าให้กดซ้ำรูปเดิมได้
+        }
+        reader.readAsDataURL(input.files[0]);
+    }
+
+    function createMapObject(data) {
+        if (document.getElementById(data.id)) return;
+        const div = document.createElement('div');
+        div.className = 'board-object';
+        div.id = data.id;
+        div.style.left = data.x + 'px';
+        div.style.top = data.y + 'px';
+        div.style.zIndex = data.zIndex;
+        div.style.width = (data.width || 200) + 'px';
+        div.setAttribute('data-rotation', data.rotation || 0);
+        //div.style.transform = `rotate(${data.rotation || 0}deg)`;
+        div.setAttribute('data-locked', data.locked); 
+        div.setAttribute('data-natural-width', data.naturalWidth || 200);
+        
+        const img = document.createElement('img');
+        img.style.transform = `rotate(${data.rotation || 0}deg)`;
+        img.style.transition = "transform 0.3s"; // เพิ่มให้หมุนแบบลื่นๆ
+        img.src = data.content;
+        div.appendChild(img);
+
+        // Resize Handle (Visible only in resize mode)
+        const handle = document.createElement('div');
+        handle.className = 'resize-handle';
+        handle.onmousedown = (e) => initResize(e, div);
+        div.appendChild(handle);
+
+        // ลบส่วนที่สร้าง confirmBtn เดิมออก แล้วใส่ชุดนี้แทน
+        const bar = document.createElement('div');
+        bar.className = 'resize-bar';
+
+        const okBtn = document.createElement('button');
+        okBtn.className = 'btn-mini';
+        okBtn.style.background = 'var(--success)';
+        okBtn.innerText = 'ตกลง';
+        okBtn.onclick = (e) => finishResize(e, div);
+
+        const ccBtn = document.createElement('button');
+        ccBtn.className = 'btn-mini';
+        ccBtn.style.background = 'var(--danger)';
+        ccBtn.innerText = 'ยกเลิก';
+        ccBtn.onclick = (e) => {
+            e.stopPropagation();
+            div.style.width = originalWidth + 'px'; // ต้องมีตัวแปร originalWidth เก็บค่าไว้ตอนเริ่ม resize ด้วยนะ
+            div.classList.remove('is-resizing');
+            isResizingMode = false;
+        };
+
+        bar.appendChild(okBtn);
+        bar.appendChild(ccBtn);
+        div.appendChild(bar);
+        
+        // Right Click Handler
+        div.oncontextmenu = (e) => { 
+            e.preventDefault(); 
+            e.stopPropagation();
+            selectObject(div.id); // Selection Logic
+            showContextMenu(e, data.id, 'object'); 
+        };
+
+        document.getElementById('board').appendChild(div);
+    }
+
+    // --- Interaction & State Management ---
+    let activeEl = null;
+    let dragOffset = {x:0, y:0};
+    let dragStartPos = {x:0, y:0};
+    let isDragging = false;
+    let interactionType = null;
+    let isResizingMode = false;
+    let selectedObjId = null;
+
+    // Resize Logic
+    let resizeStartW = 0;
+    let resizeStartX = 0;
+
+    function initResize(e, el) {
+    e.stopPropagation();
+    e.preventDefault(); // ป้องกันอาการเอ๋อของบราวเซอร์
+    isResizingMode = true;
+    isDraggingHandle = true; // เริ่มลากแล้วนะ
+    activeEl = el;
+    resizeStartX = e.clientX;
+    resizeStartW = el.getBoundingClientRect().width;
+    
+    // เก็บค่าเริ่มต้นไว้เผื่อกดยกเลิก (ถ้ายังไม่มีการเก็บ)
+    if (originalWidth === 0) originalWidth = resizeStartW; 
+}
+
+    function cancelResize(e, el) {
+    e.stopPropagation();
+    el.style.width = originalWidth + 'px'; // คืนค่าขนาดเดิม
+    el.classList.remove('is-resizing'); 
+    isResizingMode = false;
+    isDraggingHandle = false;
+}
+
+    function finishResize(e, el) {
+    e.stopPropagation();
+    el.classList.remove('is-resizing'); 
+    isResizingMode = false;
+    isDraggingHandle = false;
+    activeEl = null;
+    originalWidth = 0; // รีเซ็ตค่า
+    broadcast({ type: 'update-obj', id: el.id, width: parseFloat(el.style.width) });
+}
+
+    // Global deselect when clicking background
+    function deselectAll() {
+        document.querySelectorAll('.board-object').forEach(el => el.classList.remove('selected'));
+        selectedObjId = null;
+        document.getElementById('context-menu').style.display = 'none';
+    }
+
+    function selectObject(id) {
+        deselectAll();
+        const el = document.getElementById(id);
+        if(el) {
+            el.classList.add('selected');
+            selectedObjId = id;
+        }
+    }
+
+    document.addEventListener('mousedown', e => {
+        if(e.button !== 0) return; 
+        if(isResizingMode) return; 
+
+        const card = e.target.closest('.card');
+        if (card) {
+            setupDrag(e, card, 'card');
+            activeEl.style.zIndex = 1000;
+            activeEl.querySelector('.owner-label').innerText = myName;
+            return;
+        }
+
+        const obj = e.target.closest('.board-object');
+        if (obj) {
+            if (obj.getAttribute('data-locked') === 'true') return; // LOCKED: No Drag
+            if (obj.classList.contains('is-resizing')) return; 
+            
+            // Auto-select on click
+            selectObject(obj.id);
+            setupDrag(e, obj, 'object');
+            return;
+        }
+        
+        // If clicked empty space, deselect
+        if (!e.target.closest('#context-menu')) {
+            deselectAll();
+        }
+    });
+
+    function setupDrag(e, el, type) {
+        activeEl = el;
+        interactionType = type;
+        const r = el.getBoundingClientRect(); // Visual rect
+        // Use raw style left/top to avoid rotation confusion
+        const currentLeft = parseFloat(el.style.left) || 0;
+        const currentTop = parseFloat(el.style.top) || 0;
+        
+        dragOffset.x = e.clientX - currentLeft;
+        dragOffset.y = e.clientY - currentTop;
+        
+        dragStartPos.x = e.clientX;
+        dragStartPos.y = e.clientY;
+        isDragging = false;
+    }
+
+    document.addEventListener('mousemove', e => {
+    // แก้เงื่อนไข: ต้องอยู่ในโหมดปรับขนาด และ ต้องกำลังลาก Handle อยู่เท่านั้น
+    if (isResizingMode && activeEl && isDraggingHandle) {
+        const delta = e.clientX - resizeStartX;
+        const newW = Math.max(50, resizeStartW + delta);
+        activeEl.style.width = newW + 'px';
+        return;
+    }
+
+        if (activeEl && interactionType) {
+            const dist = Math.hypot(e.clientX - dragStartPos.x, e.clientY - dragStartPos.y);
+            if (dist > 3) isDragging = true;
+            if (isDragging) {
+                activeEl.style.left = (e.clientX - dragOffset.x) + 'px';
+                activeEl.style.top = (e.clientY - dragOffset.y) + 'px';
+
+                if (interactionType === 'card') broadcastMove(activeEl);
+                else if (interactionType === 'object') {
+                     broadcast({ type: 'update-obj', id: activeEl.id, x: parseFloat(activeEl.style.left), y: parseFloat(activeEl.style.top) });
+                }
+            }
+        }
+    });
+
+    document.addEventListener('mouseup', e => {
+        isDraggingHandle = false;
+        if (isResizingMode) return;
+        if (!activeEl) return;
+
+        if (interactionType === 'card') {
+            if (!isDragging) { activeEl.classList.toggle('is-flipped'); broadcastMove(activeEl); }
+            else { broadcastMove(activeEl); }
+            activeEl.style.zIndex = 100; 
+        } else if (interactionType === 'object' && isDragging) {
+             broadcast({ type: 'update-obj', id: activeEl.id, x: parseFloat(activeEl.style.left), y: parseFloat(activeEl.style.top) });
+        }
+        activeEl = null; isDragging = false; interactionType = null;
+    });
+
+    // --- Context Menu Logic (Targeted via selectedObjId) ---
+    document.addEventListener('contextmenu', e => {
+        const card = e.target.closest('.card');
+        if (card) { e.preventDefault(); showContextMenu(e, card.id, 'card'); return; }
+        // Object context handled inline
+    });
+
+    function showContextMenu(e, id, type) {
+        const menu = document.getElementById('context-menu');
+        menu.style.display = 'block';
+        
+        // Prevent off-screen
+        let left = e.clientX;
+        let top = e.clientY;
+        if(left + 160 > window.innerWidth) left = window.innerWidth - 170;
+        if(top + 250 > window.innerHeight) top = window.innerHeight - 260;
+        
+        menu.style.left = left + 'px';
+        menu.style.top = top + 'px';
+        
+        document.getElementById('cm-card-opts').style.display = (type === 'card') ? 'block' : 'none';
+        document.getElementById('cm-obj-opts').style.display = (type === 'object') ? 'block' : 'none';
+        
+        if(type === 'object') {
+             const el = document.getElementById(id);
+             const locked = el.getAttribute('data-locked') === 'true';
+             const btn = document.getElementById('ctx-lock-btn');
+             btn.innerText = locked ? '🔓 ปลดล็อค' : '🔒 ล็อค';
+        }
+    }
+
+    function cancelResize(e, el) {
+    e.stopPropagation();
+    el.style.width = originalWidth + 'px'; // คืนค่าขนาดเดิม
+    el.classList.remove('is-resizing');
+    isResizingMode = false;
+    activeEl = null;
+}
+    
+    // Fix: Redefine showContextMenu to store generic target
+    let contextTargetGlobal = null;
+    const originalShow = showContextMenu;
+    showContextMenu = function(e, id, type) {
+        contextTargetGlobal = id;
+        originalShow(e, id, type);
+    }
+
+    // ฟังก์ชันสำหรับหาค่า z-index ที่สูงที่สุดและต่ำที่สุดบนบอร์ด
+    function getZRange() {
+        const allObjs = document.querySelectorAll('.board-object, .card');
+        let max = 100;
+        let min = 100;
+        allObjs.forEach(el => {
+            const z = parseInt(el.style.zIndex) || 100;
+            if (z > max) max = z;
+            if (z < min) min = z;
+        });
+        return { max, min };
+    }
+
+    // Overwrite contextAction
+    contextAction = function(action) {
+        document.getElementById('context-menu').style.display = 'none';
+        const el = document.getElementById(contextTargetGlobal);
+        if (!el) return;
+
+        if (action === 'copy-obj') { // เพิ่มส่วนนี้
+        const el = document.getElementById(contextTargetGlobal);
+        if (el) {
+            const newId = 'obj-' + Date.now();
+            const data = {
+                id: newId,
+                content: el.querySelector('img').src,
+                x: parseFloat(el.style.left) + 30, // ให้มันเยื้องออกมาหน่อย จะได้รู้ว่าก๊อปแล้ว
+                y: parseFloat(el.style.top) + 30,
+                width: parseFloat(el.style.width),
+                rotation: parseFloat(el.getAttribute('data-rotation') || 0),
+                zIndex: 100, 
+                locked: false
+            };
+            createMapObject(data);
+            broadcast({ type: 'create-obj', data: data });
+        }
+    }
+
+    if (action === 'view-details') {
+        const details = el.getAttribute('data-details');
+        const imgEl = el.querySelector('.card-front img');
+        const imgSrc = imgEl ? imgEl.src : null;
+        
+        if (details || imgSrc) {
+            openCardModal(imgSrc, details || "การ์ดใบนี้ไม่มีรายละเอียด");
+        } else {
+            alert("ไม่พบข้อมูลการ์ด");
+        }
+    }
+
+        // Card Actions
+        if (action === 'rotate-card') {
+            let rot = parseInt(el.getAttribute('data-rotation') || 0);
+            rot = (rot + 90) % 360;
+            el.setAttribute('data-rotation', rot);
+            el.style.transform = `rotate(${rot}deg)`;
+                // 🔥 สำคัญ: ส่งข้อมูลให้ทุกคน
+                broadcast({
+                    type: 'rotate-card',
+                    id: el.id,
+                    rotation: rot
+                });
+        }
+
+        // Object Actions
+        if (action === 'manual-resize') {
+            el.classList.add('is-resizing'); // Show handle & button
+        }
+
+        if (action.startsWith('resize-')) {
+            const percent = parseInt(action.split('-')[1]);
+            const naturalW = parseFloat(el.getAttribute('data-natural-width') || 200);
+            const newW = naturalW * (percent / 100);
+            el.style.width = newW + 'px';
+            broadcast({ type: 'update-obj', id: contextTargetGlobal, width: newW });
+        }
+
+        if (action === 'rotate-obj') {
+            let currentRot = parseFloat(el.getAttribute('data-rotation') || 0);
+            currentRot = (currentRot + 90) % 360;
+            el.setAttribute('data-rotation', currentRot);
+            
+            // เปลี่ยนมาสั่งหมุนที่รูปภาพ (img) แทนการหมุนทั้งกล่อง
+            const targetImg = el.querySelector('img');
+            if(targetImg) targetImg.style.transform = `rotate(${currentRot}deg)`;
+            
+            broadcast({ type: 'update-obj', id: contextTargetGlobal, rotation: currentRot });
+        }
+        
+        if (action === 'layer-up') {
+            const range = getZRange();
+            const newZ = range.max + 1; // เอาค่าสูงสุดแล้วบวก 1 เพื่อให้มาอยู่หน้าสุดจริงๆ
+            el.style.zIndex = newZ;
+            broadcast({ type: 'update-obj', id: contextTargetGlobal, zIndex: newZ });
+        }
+        if (action === 'layer-down') {
+            const range = getZRange();
+            const newZ = range.min - 1; // เอาค่าต่ำสุดแล้วลบ 1 เพื่อให้ไปอยู่หลังสุด
+            el.style.zIndex = newZ;
+            broadcast({ type: 'update-obj', id: contextTargetGlobal, zIndex: newZ });
+        }
+        if (action === 'lock-obj') {
+            const wasLocked = el.getAttribute('data-locked') === 'true';
+            const newState = !wasLocked;
+            el.setAttribute('data-locked', newState);
+            broadcast({ type: 'update-obj', id: contextTargetGlobal, locked: newState });
+        }
+
+        if (action === 'delete-obj') {
+            if (confirm("ลบวัตถุนี้?")) {
+                el.remove();
+                broadcast({ type: 'delete-obj', id: contextTargetGlobal });
+                selectedObjId = null;
+            }
+        }
+    }
+
+    // --- Networking (Same as before) ---
+    function initPeer() {
+        peer = new Peer(undefined, {
+        config: {
+        iceServers: [
+                    { urls: 'stun:stun.l.google.com:19302' }, // ถาม IP จริงจาก Google
+                    { urls: 'stun:stun1.l.google.com:19302' },
+                    { urls: 'stun:stun2.l.google.com:19302' },
+                    { urls: 'stun:stun3.l.google.com:19302' },
+                    { urls: 'stun:stun4.l.google.com:19302' },
+                    // Cloudflare STUN
+                    { urls: 'stun:stun.cloudflare.com:3478' },
+                    // Twilio STUN
+                    { urls: 'stun:global.stun.twilio.com:3478' },
+                    // OpenRelay STUN
+                    {
+                        urls: [
+                            'turn:openrelay.metered.ca:443?transport=tcp',
+                            'turn:openrelay.metered.ca:443',
+                            'turn:openrelay.metered.ca:3478',
+                            'turn:openrelay.metered.ca:80'
+                        ],
+                        username: 'openrelayproject',
+                        credential: 'openrelayproject'
+                    },
+                    // TURN สำรองอีกตัว
+                    {
+                        urls: [
+                            'turn:relay1.expressturn.com:3478',
+                            'turn:relay1.expressturn.com:3478?transport=tcp'
+                        ],
+                        username: 'ef4NQ8JYF8',
+                        credential: 'ef4NQ8JYF8'
+                    }
+                ],
+                sdpSemantics: 'unified-plan'
+            }, debug: 2 // เปิดโหมดดีบักขั้นสูงเพื่อดูรายละเอียดการเชื่อมต่อและปัญหาเกี่ยวกับ ICE/TURN
+        });
+
+    
+        peer.on('open', id => { myRealId = id; document.getElementById('dot').className = "status-dot status-online"; renderMyId(); updateMyPlayerInfo(); });
+        peer.on('connection', c => handleConnection(c));
+        peer.on('error', err => console.error(err));
+    } // ปีกกาปิดเดิมของฟังก์ชัน initPeer
+    initPeer(); // เพิ่มบรรทัดนี้
+    updateDeckCount(); // เพิ่มบรรทัดนี้
+
+    function handleConnection(c) {
+        if (!connections.find(conn => conn.peer === c.peer)) connections.push(c);
+        c.on('open', () => {
+            c.send({ type: 'req-info' });
+            if (isHost) {
+                const allPeerIds = connections.map(conn => conn.peer).concat(myRealId);
+                c.send({ type: 'mesh-sync', peerIds: allPeerIds });
+                c.send({ type: 'reset-board', deckCount: currentDeck.length, masterCount: masterDeck.length, mode: gameMode, currentDeckId: gameCurrentDeckId });
+                c.send({ type: 'sync-deck-state', currentDeck: currentDeck, masterDeck: masterDeck, currentDeckId: gameCurrentDeckId });
+                c.send({ type: 'sync-board-cards', cards: getBoardState() });
+                c.send({ 
+                    type: 'sync-environment', 
+                    bgColor: document.body.style.backgroundColor,
+                    bgImg: document.body.style.backgroundImage,
+                    objects: getAllObjectsState(),
+                    allowClientObjects: allowClientObjects
+                });
+            }
+        });
+        c.on('data', data => handleData(data, c));
+        c.on('close', () => { const p = players.find(x => x.id === c.peer); if (p) { addChat("System", `${p.name} หลุดการเชื่อมต่อ`, "sys"); players = players.filter(pl => pl.id !== c.peer); connections = connections.filter(x => x.peer !== c.peer); if (isHost) broadcastPlayerList(); renderPlayerList(); } });
+    }
+
+    function handleData(data, c) {
+        if (data.type === 'chat') { addChat(data.name, data.msg, data.tag || "peer"); ding.play(); }
+        if (data.type === 'request-draw') { if (isHost) executeDraw(data.drawerName); }
+        if (data.type === 'req-info') c.send({ type: 'ack-info', id: myRealId, name: myName, role: isHost ? 'host' : 'client' });
+        if (data.type === 'ack-info') { const isNew = !players.find(p => p.id === data.id); addOrUpdatePlayer(data.id, data.name, data.role); if (isHost && isNew) { broadcastPlayerList(); sendSystemMessage(`ผู้เล่น ${data.name} เข้าร่วมห้อง`); } }
+        if (data.type === 'sync-players') { players = data.list; renderPlayerList(); }
+        if (data.type === 'mesh-sync') { data.peerIds.forEach(pid => { if (pid !== myRealId && !connections.find(conn => conn.peer === pid)) { const newConn = peer.connect(pid); handleConnection(newConn); } }); }
+        if (data.type === 'promote-host') { updateHostRoleLocally(data.targetId); if (data.targetId === myRealId) { isHost = true; sendSystemMessage("ระบบเปลี่ยน Host เป็น " + myName); loadActiveDeckToGame(); } renderPlayerList(); }
+
+        if (data.type === 'reset-board') applyResetBoard(data);
+        if (data.type === 'sync-deck-state') applyDeckState(data);
+        if (data.type === 'draw') handleDraw(data);
+        if (data.type === 'move') handleMove(data);
+        if (data.type === 'delete') handleDelete(data);
+        if (data.type === 'sync-board-cards') { data.cards.forEach(cardData => { createCardElement(cardData); const el = document.getElementById(cardData.id); if (el && cardData.flipped) el.classList.add('is-flipped'); handleMove({ id: cardData.id, x: cardData.x, y: cardData.y, flipped: cardData.flipped, owner: cardData.owner, isHidden: false }); }); }
+
+        // VTT handlers
+        if (data.type === 'sync-bg-color') { document.body.style.backgroundImage = ''; document.body.style.backgroundColor = data.color; }
+        if (data.type === 'sync-bg-img') { document.body.style.backgroundColor = 'transparent'; document.body.style.backgroundImage = `url(${data.img})`; }
+        if (data.type === 'sync-bg-reset') { document.body.style.backgroundImage = ''; document.body.style.backgroundColor = '#1e272e'; }
+        if (data.type === 'create-obj') createMapObject(data.data);
+        if (data.type === 'sync-environment') {
+            if(data.bgColor) document.body.style.backgroundColor = data.bgColor;
+            if(data.bgImg) document.body.style.backgroundImage = data.bgImg;
+            if(data.objects) data.objects.forEach(obj => createMapObject(obj));
+            if(data.allowClientObjects !== undefined) allowClientObjects = data.allowClientObjects;
+        }
+        if (data.type === 'update-obj') {
+            const el = document.getElementById(data.id);
+            if(el) {
+                if(data.x!==undefined) { el.style.left = data.x+'px'; el.style.top = data.y+'px'; }
+                if(data.width!==undefined) el.style.width = data.width+'px';
+                if(data.rotation!==undefined) { 
+                    const targetImg = el.querySelector('img');
+                    if(targetImg) targetImg.style.transform = `rotate(${data.rotation}deg)`; 
+                    el.setAttribute('data-rotation', data.rotation); 
+                }
+                if(data.zIndex!==undefined) el.style.zIndex = data.zIndex;
+                if(data.locked!==undefined) el.setAttribute('data-locked', data.locked);
+            }
+        }
+        if (data.type === 'delete-obj') { const el = document.getElementById(data.id); if(el) el.remove(); }
+        if (data.type === 'sync-perm') { allowClientObjects = data.allowClientObjects; }
+        if (data.type === 'rotate-card') {
+            const el = document.getElementById(data.id);
+            if (el) {
+                el.setAttribute('data-rotation', data.rotation);
+                el.style.transform = `rotate(${data.rotation}deg)`;
+            }
+        }
+
+    }
+
+    function getAllObjectsState() {
+        const objs = [];
+        document.querySelectorAll('.board-object').forEach(el => {
+            objs.push({
+                id: el.id,
+                content: el.querySelector('img').src,
+                x: parseFloat(el.style.left),
+                y: parseFloat(el.style.top),
+                zIndex: parseInt(el.style.zIndex) || 1,
+                rotation: parseFloat(el.getAttribute('data-rotation') || 0),
+                locked: el.getAttribute('data-locked') === 'true',
+                width: parseFloat(el.style.width),
+                naturalWidth: parseFloat(el.getAttribute('data-natural-width') || 200)
+            });
+        });
+        return objs;
+    }
+
+    // --- Helper Functions ---
+    function updateHostRoleLocally(hostId) { players.forEach(p => p.role = (p.id === hostId) ? 'host' : 'client'); isHost = (myRealId === hostId); updateRoleDisplay(); }
+    function transferHost(targetId) { if (!confirm("ยืนยันโอนสิทธิ์ Host?")) return; broadcast({ type: 'promote-host', targetId: targetId }); updateHostRoleLocally(targetId); renderPlayerList(); sendSystemMessage("โอนสิทธิ์ Host เรียบร้อย"); }
+    function broadcastMove(el) { const zone = document.getElementById('my-hidden-zone').getBoundingClientRect(); const r = el.getBoundingClientRect(); // เปลี่ยนให้เช็กแค่ว่า "ขอบล่าง" ของการ์ดกินพื้นที่เข้าไปในโซนแล้ว 20% ของความสูงการ์ด
+    const threshold = r.height * 0.35; 
+    const isHidden = (r.bottom - threshold > zone.top && r.left > zone.left && r.right < zone.right); broadcast({ type: 'move', id: el.id, x: parseFloat(el.style.left), y: parseFloat(el.style.top), flipped: el.classList.contains('is-flipped'), owner: myName, isHidden }); }
+    function handleMove(data) { const el = document.getElementById(data.id); if (el) { el.style.left = data.x + 'px'; el.style.top = data.y + 'px'; data.flipped ? el.classList.add('is-flipped') : el.classList.remove('is-flipped'); el.querySelector('.owner-label').innerText = data.owner; if (data.isHidden) { if (data.owner !== myName) { el.style.visibility = 'hidden'; } else { el.style.visibility = 'visible'; el.style.opacity = '0'; } } else { el.style.visibility = 'visible'; el.style.opacity = '1'; } } }
+    function getBoardState() { const boardCards = []; document.querySelectorAll('.card').forEach(el => { const isImg = el.querySelector('img'); const content = isImg ? isImg.src : el.querySelector('.card-front').innerHTML; boardCards.push({ id: el.id, content: content, contentType: el.getAttribute('data-content-type'), sourceDeckId: el.getAttribute('data-source-deck'), x: parseFloat(el.style.left), y: parseFloat(el.style.top), flipped: el.classList.contains('is-flipped'), owner: el.querySelector('.owner-label').innerText }); }); return boardCards; }
+    function joinGame() { const id = document.getElementById('join-id').value.trim(); if (!id) return; isHost = false; updateRoleDisplay(); const c = peer.connect(id); handleConnection(c); }
+    function sendSystemMessage(msg) { addChat("System", msg, "sys"); broadcast({ type: 'chat', name: "System", msg: msg, tag: "sys" }); }
+    function hostShuffle() { if (!isHost) return; deckStates = {}; loadActiveDeckToGame(true); document.querySelectorAll('.card').forEach(e => e.remove()); const data = { type: 'reset-board', deck: currentDeck, master: masterDeck, mode: gameMode, currentDeckId: gameCurrentDeckId }; broadcast(data); applyResetBoard(data); }
+    function hostSwitchDeck() { if (!isHost) return alert("เฉพาะ Host เท่านั้น"); loadActiveDeckToGame(false); const data = { type: 'sync-deck-state', currentDeck: currentDeck, masterDeck: masterDeck, currentDeckId: gameCurrentDeckId }; broadcast(data); applyDeckState(data); const deckName = myDecks.find(d => d.id === gameCurrentDeckId)?.name || "Unknown"; sendSystemMessage(`Host เปลี่ยนกองจั่วใหม่ (Deck: ${deckName}) คงเหลือ: ${currentDeck.length}`); document.getElementById('deck-editor').style.display='none'; }
+    function hostFlushGraveyard(e) { e.stopPropagation(); if (!isHost) return; const gy = document.getElementById('graveyard').getBoundingClientRect(); const cards = document.querySelectorAll('.card'); const toDelete = []; const recycleMap = {}; cards.forEach(card => { const r = card.getBoundingClientRect(); if (r.left < gy.right && r.right > gy.left && r.top < gy.bottom && r.bottom > gy.top) { toDelete.push(card.id); if (gameMode === 'finite') { const sourceDeckId = card.getAttribute('data-source-deck'); const contentType = card.getAttribute('data-content-type'); const isImg = card.querySelector('img'); const content = isImg ? isImg.src : card.querySelector('.card-front').innerText; if (sourceDeckId) { if (!recycleMap[sourceDeckId]) recycleMap[sourceDeckId] = []; recycleMap[sourceDeckId].push({ type: contentType, content: content }); } } } }); if (toDelete.length === 0) return alert("ไม่มีไพ่ในสุสาน"); if (!confirm(`ยืนยันเก็บกวาดไพ่ ${toDelete.length} ใบ กลับเข้ากอง?`)) return; if (gameMode === 'finite') { Object.keys(recycleMap).forEach(dId => { const cardsToReturn = recycleMap[dId]; if (dId === gameCurrentDeckId) { currentDeck.push(...cardsToReturn); currentDeck.sort(() => Math.random() - 0.5); } else if (deckStates[dId]) { deckStates[dId].push(...cardsToReturn); deckStates[dId].sort(() => Math.random() - 0.5); } }); } toDelete.forEach(id => { handleDelete({id}); broadcast({ type: 'delete', id }); }); const syncData = { type: 'sync-deck-state', currentDeck: currentDeck, masterDeck: masterDeck, currentDeckId: gameCurrentDeckId }; broadcast(syncData); applyDeckState(syncData); sendSystemMessage(`Host เก็บกวาดสุสาน ${toDelete.length} ใบเรียบร้อย`); }
+    function applyResetBoard(data) { document.querySelectorAll('.card').forEach(c => c.remove()); if(data.deck) currentDeck = data.deck; if(data.master) masterDeck = data.master; if(data.currentDeckId) gameCurrentDeckId = data.currentDeckId; gameMode = data.mode; document.getElementById('game-mode').value = data.mode; updateDeckCount(); updateDeckLabel(); }
+    function applyDeckState(data) { currentDeck = data.currentDeck; masterDeck = data.masterDeck; if(data.currentDeckId) gameCurrentDeckId = data.currentDeckId; deckStates[gameCurrentDeckId] = [...currentDeck]; updateDeckCount(); updateDeckLabel(); }
+    function drawCard() { if (!isHost && connections.length === 0 && !myRealId) return alert("กรุณาเชื่อมต่อก่อน"); if (isHost) { executeDraw(myName); } else { broadcast({ type: 'request-draw', drawerName: myName }); } }
+    function executeDraw(drawerName) { if (!isHost) return; let cardData; if (gameMode === 'infinite') { cardData = masterDeck[Math.floor(Math.random() * masterDeck.length)]; } else { if (currentDeck.length === 0) { broadcast({ type: 'chat', name: "System", msg: `ไพ่ในกองหมดแล้ว! (${drawerName} พยายามจั่ว)`, tag: "sys" }); addChat("System", `ไพ่ในกองหมดแล้ว!`, "sys"); return; } cardData = currentDeck.pop(); } const deckInfo = myDecks.find(d => d.id === gameCurrentDeckId);
+    const payload = { type: 'draw', id: 'c-' + Date.now() + '-' + Math.floor(Math.random() * 1000), content: cardData.content, contentType: cardData.type, details: cardData.details || "", cardBack: deckInfo?.cardBack, sourceDeckId: gameCurrentDeckId, x: 200, y: 300, owner: drawerName, remainingCount: currentDeck.length }; createCardElement(payload); broadcast(payload); drawSfx.play(); updateDeckCount(); }
+    function handleDraw(data) { if (!isHost) { createCardElement(data); document.getElementById('deck-count').innerText = data.remainingCount + " ใบ"; } drawSfx.play(); }
+    function createCardElement(data) { 
+    if (document.getElementById(data.id)) return; 
+    const div = document.createElement('div'); 
+    div.className = 'card'; 
+    div.id = data.id; 
+    div.style.left = data.x + 'px'; 
+    div.style.top = data.y + 'px'; 
+    div.setAttribute('data-source-deck', data.sourceDeckId || ""); 
+    div.setAttribute('data-content-type', data.contentType || "text"); 
+    // --- เพิ่มบรรทัดนี้ลงไป ---
+    div.setAttribute('data-details', data.details || ""); 
+    // ----------------------
+    
+    const innerHTML = data.contentType === 'image' ? `<img src="${data.content}">` : data.content;
+    const backHTML = data.cardBack ? `<img src="${data.cardBack}" style="width:100%; height:100%; object-fit:cover;">` : '?';
+    
+    div.innerHTML = `<div class="owner-label">${data.owner}</div><div class="card-inner"><div class="card-back">${backHTML}</div><div class="card-front">${innerHTML}</div></div>`; 
+    document.getElementById('board').appendChild(div); 
+    }
+    function handleDelete(data) { const el = document.getElementById(data.id); if (el) el.remove(); }
+    function broadcast(data) { connections.forEach(c => { if(c.open) c.send(data); }); }
+    function updateMyPlayerInfo() { addOrUpdatePlayer(myRealId, myName, isHost ? 'host' : 'client'); if (isHost) broadcastPlayerList(); }
+    function addOrUpdatePlayer(id, name, role) { const idx = players.findIndex(p => p.id === id); if (idx >= 0) { players[idx].name = name; players[idx].role = role; } else { players.push({ id, name, role }); } renderPlayerList(); }
+    function broadcastPlayerList() { broadcast({ type: 'sync-players', list: players }); }
+    function renderPlayerList() { const box = document.getElementById('player-list-content'); box.innerHTML = ''; [...players].sort((a,b) => (a.role==='host' ? -1 : 1)).forEach(p => { const div = document.createElement('div'); div.className = 'player-row'; const isMe = p.id === myRealId; let html = `<span>${p.role === 'host' ? '⭐' : ''} ${p.name} ${isMe ? '(คุณ)' : ''}</span>`; if (isHost && !isMe) html += `<button style="background:#e67e22; font-size:10px;" onclick="transferHost('${p.id}')">โอน Host</button>`; div.innerHTML = html; box.appendChild(div); }); document.getElementById('p-count').innerText = players.length; updateRoleDisplay(); }
+    function updateRoleDisplay() { 
+        const b = document.getElementById('role-badge'); b.innerText = isHost ? "HOST" : "CLIENT"; b.style.background = isHost ? "#2ecc71" : "#555";
+        document.getElementById('host-reset-btn').style.display = isHost ? 'block' : 'none';
+        document.getElementById('flush-btn').style.display = isHost ? 'block' : 'none';
+        document.querySelectorAll('.host-only-control').forEach(el => { el.style.display = isHost ? 'flex' : 'none'; });
+    }
+    function updateDeckCount() { document.getElementById('deck-count').innerText = `${gameMode==='infinite'?masterDeck.length:currentDeck.length} ใบ`; }
+    function updateDeckLabel() { const d = myDecks.find(d => d.id === gameCurrentDeckId); document.getElementById('deck-label').innerText = d ? d.name : "DECK"; }
+    function updateName() {
+        const input = document.getElementById('user-name');
+        const newName = input.value.trim();
+        if (newName) {
+            myName = newName;
+            // บันทึกชื่อลงใน localStorage
+            localStorage.setItem("savedUserName", myName); 
+            
+            // โค้ดเดิมสำหรับแจ้งระบบ Peer/Server (ถ้ามี)
+            if (peer && !isHost) {
+                sendToHost({ type: 'name-update', name: myName });
+            }
+            sendSystemMessage(`${myName} เปลี่ยนชื่อแล้ว`);
+        }
+    }
+    function addChat(u, m, tag) { const d = document.createElement('div'); let color = 'orange'; if (tag === 'me') color = 'var(--accent)'; if (tag === 'sys') color = '#ff7675'; d.innerHTML = `<b style="color:${color}">${u}:</b> ${m}`; document.getElementById('messages').appendChild(d); document.getElementById('messages').scrollTop = 9999; }
+    function sendChat() { const i = document.getElementById('chat-input'); if(i.value) { addChat(myName, i.value, "me"); broadcast({type:'chat', msg:i.value, name:myName}); i.value=''; } }
+    function toggleMyId() { const t = document.getElementById('my-id-text'); t.innerText = t.innerText === "••••" ? myRealId : "••••"; }
+    function renderMyId() { document.getElementById('my-id-text').innerText = "••••"; }
+    function copyId() { navigator.clipboard.writeText(myRealId); alert("คัดลอก ID แล้ว"); }
+    function toggleJoinInput() { const inp = document.getElementById('join-id'); inp.type = inp.type === 'password' ? 'text' : 'password'; }
+    function safeRefresh() { if(confirm("รีเฟรชหน้าจอ?")) location.reload(); }
+    function openPlayerList() { document.getElementById('player-overlay').style.display='flex'; }
+    function openCardModal(imgSrc, text) {
+    const m = document.getElementById('card-detail-modal');
+    const mImg = document.getElementById('modal-img');
+    const mText = document.getElementById('modal-text');
+    if(imgSrc) { mImg.src = imgSrc; mImg.style.display = 'block'; } else { mImg.style.display = 'none'; }
+    mText.innerText = text;
+    m.style.display = 'flex';
+    }
+    function closeCardModal() { document.getElementById('card-detail-modal').style.display = 'none'; }
+    function closeOverlay(e) { if(e.target.id==='player-overlay') e.target.style.display='none'; }
+    function hostChangeMode(val) { 
+    if (!isHost) { 
+        alert("ทำได้เฉพาะ Host เท่านั้น!"); 
+        // แก้ไข: ใช้ ID 'game-mode' ให้ตรงกับที่เขียนไว้ใน HTML
+        const modeDropdown = document.getElementById('game-mode');
+        if (modeDropdown) {
+            modeDropdown.value = gameMode; 
+        }
+        return; 
+    } 
+    gameMode = val; 
+    hostShuffle(); 
+    sendSystemMessage(`Host เปลี่ยนโหมดเกมเป็น: ${val}`);
+}
+// แสดงชื่อที่จำไว้ในช่อง Input
+document.getElementById('user-name').value = myName;
+</script>
+
+    <div id="card-detail-modal" onclick="closeCardModal()">
+    <div class="modal-content" onclick="event.stopPropagation()">
+        <span class="close-modal-btn" onclick="closeCardModal()">&times;</span>
+        <img id="modal-img" src="" style="display:none;">
+        <p id="modal-text"></p>
+    </div>
+</div>
+
+<div id="crop-modal" style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.9); z-index:10000; flex-direction:column; align-items:center; justify-content:center;">
+    <div style="width:80%; max-height:70vh; background:#333; padding:20px; border-radius:10px;">
+        <div style="height:50vh; width:100%;">
+            <img id="image-to-crop" style="max-width:100%;">
+        </div>
+        <div style="margin-top:20px; display:flex; justify-content:center; gap:10px;">
+            <button onclick="executeCrop()" style="padding:10px 20px; background:var(--success); color:white; border:none; border-radius:5px; cursor:pointer;">ตกลง (Crop)</button>
+            <button onclick="closeCropModal()" style="padding:10px 20px; background:var(--danger); color:white; border:none; border-radius:5px; cursor:pointer;">ยกเลิก</button>
+        </div>
+    </div>
+</div>
+
+</body>
+</html>
